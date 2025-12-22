@@ -4,11 +4,10 @@ services:
     container_name: nginx
     restart: always
     volumes:
-      - ./www/public:/var/www/html
+      - ./www:/var/www/html
       - ${MOODLE_DATA}:/var/www/moodledata
     labels:
       - traefik.enable=true
-      - traefik.http.routers.test.ruleSyntax=v2
       - traefik.http.routers.moodle-http.rule=Host(`${MOODLE_URL}`)
       - traefik.http.routers.moodle-http.entrypoints=http
       - traefik.http.routers.moodle-http.middlewares=https-redirect@file, hsts-header@file
@@ -29,7 +28,7 @@ services:
     container_name: php-fpm
     restart: always
     volumes:
-      - ./www/public:/var/www/html
+      - ./www:/var/www/html
       - ${MOODLE_DATA}:/var/www/moodledata
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -47,7 +46,6 @@ services:
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
-      - --skip-character-set-client-handshake
     environment:
       - MYSQL_ROOT_PASSWORD
       - MYSQL_DATABASE

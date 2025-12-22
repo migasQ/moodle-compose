@@ -24,9 +24,9 @@
 
 defined('MOODLE_INTERNAL') || die();
 
-$plugin->version = 2025070352;        // The current plugin version (Date: YYYYMMDDXX).
-$plugin->requires = 2024100100;    // Moodle 4.5.
+$plugin->version = 2025100900;     // The current plugin version (Date: YYYYMMDDXX).
+$plugin->requires = 2025092600;    // Moodle 5.1.
 $plugin->component = 'format_tiles';  // Full name of the plugin (used for diagnostics).
 $plugin->maturity = MATURITY_STABLE;
-$plugin->release = "4.5.0.25";
-$plugin->supported = [405, 405]; // Supported Moodle version range.
+$plugin->release = "5.1.0.0";
+$plugin->supported = [501, 501]; // Supported Moodle version range.

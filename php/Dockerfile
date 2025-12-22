@@ -5,6 +5,7 @@ ARG GID=1000
 RUN usermod -u $UID -o www-data && groupmod -g $GID -o www-data
 
 COPY php.ini $PHP_INI_DIR/php.ini
+COPY --from=composer/composer:latest-bin /composer /usr/bin/composer
 
 RUN apt-get update && apt-get install -y \
     libfreetype-dev libjpeg62-turbo-dev libpng-dev \

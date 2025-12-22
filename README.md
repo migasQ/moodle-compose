@@ -35,6 +35,7 @@
   - `git pull`
   - `docker compose pull && docker compose build --build-arg UID=$(id -u) --build-arg GID=$(id -g) --no-cache`
   - `docker compose up -d`
+  - `docker compose exec -u www-data php-fpm /bin/bash` & `composer install --no-dev --classmap-authoritative`
   - Upgrade in browser
   - Update all plugins (again)
   - Deactivate maintenance mode
