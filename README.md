@@ -23,6 +23,7 @@
     mv moodle www
     cp -r www_bak/mod/choicegroup www/public/mod/
     cp -r www_bak/course/format/tiles www/public/course/format/
+    rm -rf www_bak
     ```
 
   - Commit & push
