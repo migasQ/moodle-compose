@@ -10,11 +10,31 @@
 
 ## Update
 
-- Upgrade/ config everything/ update plugins via git beforehand
-  - folders can be found from plugin overview page in moodle (e.g. `www/mod`, `www/course/format`, ...)
-- Set `$CFG->upgradekey = 'put_some_shared_secret_here';`
-- Activate maintenance mode
-- `git pull`
-- `docker compose pull && docker compose build --build-arg UID=$(id -u) --build-arg GID=$(id -g) --no-cache`
-- `docker compose up -d`
-- Deactivate maintenance mode
+- On server
+  - Update all plugins
+  - Commit & push
+
+- Locally
+  - Download from `https://download.moodle.org/releases/latest/`
+  
+    ```bash
+    unzip moodle-latest-501.zip
+    mv www www_bak
+    mv moodle www
+    cp -r www_bak/mod/choicegroup www/public/mod/
+    cp -r www_bak/course/format/tiles www/public/course/format/
+    ```
+
+  - Commit & push
+
+- On server
+  - Set `$CFG->upgradekey = 'put_some_shared_secret_here';`
+  - Activate maintenance mode
+  - File backup & DB backup
+  - `git pull`
+  - `docker compose pull && docker compose build --build-arg UID=$(id -u) --build-arg GID=$(id -g) --no-cache`
+  - `docker compose up -d`
+  - Upgrade in browser
+  - Update all plugins (again)
+  - Deactivate maintenance mode
+  - Commit & push
