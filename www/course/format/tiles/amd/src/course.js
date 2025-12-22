@@ -34,7 +34,6 @@ define(["jquery", "core/templates", "core/ajax", "format_tiles/browser_storage",
         var isMobile;
         var loadingIconHtml;
         var stringStore = [];
-        var HEADER_BAR_HEIGHT = 60; // This varies by theme and version so will be reset once pages loads below.
         var reopenLastVisitedSection = false;
         var courseId;
         var courseContextId;
@@ -206,7 +205,7 @@ define(["jquery", "core/templates", "core/ajax", "format_tiles/browser_storage",
             if (html) {
                 // If section content is reloaded following a completion change, server does not know if sub-sections were expanded.
                 // We keep a local record of sub-sections which were expanded.
-                // When we get HTML from server, we adjust it to re-expand ny subsections which were expanded before displaying.
+                // When we get HTML from server, we adjust it to re-expand any subsections which were expanded before displaying.
                 const newHtml = $(html);
                 const subSections = newHtml.find('li.modtype_subsection');
                 subSections.each((i) => {
@@ -216,6 +215,7 @@ define(["jquery", "core/templates", "core/ajax", "format_tiles/browser_storage",
                         // If the user has previously expanded the section, its ID will be in expandedSubSectionIds.
                         const shouldBeExpanded = expandedSubSectionIds[subSectionId] !== undefined;
                         if (shouldBeExpanded) {
+                            // We are manipulating the new HTML before it's added to the DOM so cannot use .collapse('show').
                             subSection.find('a[data-toggle="collapse"]')
                                 .removeClass('collapsed').attr('aria-expanded', true);
                             subSection.find('.course-content-item-content')
@@ -230,8 +230,9 @@ define(["jquery", "core/templates", "core/ajax", "format_tiles/browser_storage",
                 // Keep a local record of which are expanded.
                 contentArea.find('li.modtype_subsection a[data-toggle="collapse"]').on(Event.CLICK, (e) => {
                     const clickedButton = $(e.currentTarget);
-                    const isCollapsed = clickedButton.hasClass('collapsed');
                     const subSectionId = clickedButton.data('subSectionId');
+                    const subSectionContent = $('#coursecontentcollapse' + subSectionId);
+                    const isCollapsed = subSectionContent && subSectionContent.length && !subSectionContent.hasClass('show');
                     if (isCollapsed && expandedSubSectionIds[subSectionId] === undefined) {
                         // Sub-section is being expanded - record that fact locally.
                         expandedSubSectionIds[subSectionId] = true;
@@ -392,7 +393,7 @@ define(["jquery", "core/templates", "core/ajax", "format_tiles/browser_storage",
          * @param {number} sectionNumber to expand
          */
         var expandSection = function (contentArea, sectionNumber) {
-            const tile = $("#tile-" + sectionNumber);
+            const tile = document.getElementById('tile-' + sectionNumber);
 
             /**
              * Need to adjust the height of the overlay to ensure it covers full height of expanded section.
@@ -411,38 +412,15 @@ define(["jquery", "core/templates", "core/ajax", "format_tiles/browser_storage",
                     $('#page-content').outerHeight() ?? 0
                 ];
                 contentArea.hide();
-                overlay.css('min-height', `${Math.ceil(Math.max(...heights)) +  footerHeight + 20}px`);
+                overlay.css('min-height', `${Math.ceil(Math.max(...heights)) + footerHeight + 20}px`);
             };
 
             var expandAndScroll = function () {
                 // Scroll to the top of content bearing section
-                // we have to wait until possible reOrg and slide down totally before calling this, else co-ords are wrong.
-                var scrollTo = (tile.offset().top) - $('#section-zero-container').offset().top + HEADER_BAR_HEIGHT;
-                if (scrollTo === $(window).scrollTop) {
-                    // Scroll by at least one pixel otherwise z-index on selected tile is not changed.
-                    // Until mouse moves.
-                    scrollTo += 1;
-                }
-
-                // If user tries to scroll during animation, stop animation.
-                var events = "mousedown wheel DOMMouseScroll mousewheel keyup touchmove";
-                const page = $("html, body");
-                page.on(events, function () {
-                    page.stop();
-                });
-
-                page.animate({scrollTop: scrollTo}, "slow", "swing", function () {
-                    // Animation complete, remove stop handler.
-                    page.off(events, function () {
-                        page.stop();
-                    });
-                    // For users with screen readers, move focus to the first item within the tile.
-                    contentArea.find(Selector.FOCUSABLE_ELEMS).eq(0).focus();
-                });
-
+                // We have to wait until possible reOrg and slide down totally before calling this, else co-ords are wrong.
+                tile.scrollIntoView({ behavior: 'smooth', block: 'start' });
                 // For users with screen readers, move focus to the first item within the tile.
                 // Short timeout for this to allow for animation to finish.
-                // (Not relying on the animation callback alone for the delay as it's slightly too slow.)
                 setTimeout(() => {
                     contentArea.find(Selector.FOCUSABLE_ELEMS).eq(0).focus();
                 }, 300);
@@ -477,7 +455,7 @@ define(["jquery", "core/templates", "core/ajax", "format_tiles/browser_storage",
             contentArea.addClass(ClassNames.STATE_VISIBLE);
             setOverlayHeight();
             overlay.fadeIn(300);
-            tile.addClass(ClassNames.SELECTED);
+            tile.classList.add(ClassNames.SELECTED);
             $(Selector.BODY).addClass(ClassNames.HAS_OPEN_TILE);
             contentArea.slideDown(350, function () {
                 // Wait until we have finished sliding down before we work out where the top is for scroll.
@@ -525,24 +503,17 @@ define(["jquery", "core/templates", "core/ajax", "format_tiles/browser_storage",
 
         var failedLoadSectionNotify = function(sectionNum, failResult, contentArea) {
             if (failResult) {
-                // Notify the user and invite them to refresh.  We did get a "failResult" from server,
-                // So it looks like we do have a connection and can launch this.
-                if (failResult.errorcode === 'notavailablecourse') {
+                if (failResult.errorcode === 'servicerequireslogin') {
+                    // Moodle may refresh the page here anyway but we do it if not.
+                    // Session may have expired and refresh will force new login.
+                    window.location.reload();
+                } else {
+                    // We did get a "failResult" from server.
+                    // So it looks like we do have a connection and can notify user this way.
                     Notification.confirm(
                         stringStore.sectionerrortitle,
                         failResult.message,
                         stringStore.continue
-                    );
-                } else {
-                    Notification.confirm(
-                        stringStore.sectionerrortitle,
-                        stringStore.sectionerrorstring,
-                        stringStore.refresh,
-                        stringStore.cancel,
-                        function () {
-                            window.location.reload();
-                        },
-                        null
                     );
                     require(["core/log"], function(log) {
                         log.debug(failResult);
@@ -596,7 +567,7 @@ define(["jquery", "core/templates", "core/ajax", "format_tiles/browser_storage",
                     $(Selector.ABOVE_TILES).removeClass('sec-zero-closed');
                 }
             } else {
-                // Storage not available so we dont know if sec zero was previously collapsed - expand it.
+                // Storage not available, so we don't know if sec zero was previously collapsed - expand it.
                 buttonHideSecZero.addClass(ClassNames.OPEN).removeClass(ClassNames.CLOSED);
                 sectionZero.slideDown(300);
                 $(Selector.ABOVE_TILES).removeClass('sec-zero-closed');
@@ -638,6 +609,9 @@ define(["jquery", "core/templates", "core/ajax", "format_tiles/browser_storage",
                 // Still contact the server in case content has changed (e.g. restrictions now satisfied).
                 getSectionContentFromServer(courseContextId, sectionId).done(function (html, js) {
                     setCourseContentHTML(relatedContentArea, html, js);
+                }).fail(function (failResult) {
+                    failedLoadSectionNotify(sectionNumber, failResult, relatedContentArea);
+                    cancelTileSelections(sectionNumber);
                 });
             } else {
                 relatedContentArea.html(loadingIconHtml);
@@ -680,7 +654,26 @@ define(["jquery", "core/templates", "core/ajax", "format_tiles/browser_storage",
                             if (sectionNumber === 0) {
                                 cancelTileSelections(0);
                             } else {
-                                populateAndExpandSection(courseContextId, sec.data('id'), sectionNumber);
+                                const subSectionParent = sec.parent().closest('.courseindex-section');
+                                if (subSectionParent && subSectionParent.length) {
+                                    // A subsection has been clicked - need to expand parent, then the subsection.
+                                    populateAndExpandSection(
+                                        courseContextId, subSectionParent.data('id'), subSectionParent.data('number')
+                                    );
+                                    // Need to wait for parent section content before we can expand subsection.
+                                    // Not ideal to use a timeout - temporary approach pending wider refactor.
+                                    setTimeout(() => {
+                                        const subSectionContent = $('#coursecontentcollapse' + sec.data('id'));
+                                        const needsExpanding = subSectionContent && subSectionContent.length
+                                            && !subSectionContent.hasClass('show');
+                                        if (needsExpanding) {
+                                            subSectionContent.collapse('show');
+                                            expandedSubSectionIds[sec.data('id')] = true;
+                                        }
+                                    }, 1000);
+                                } else {
+                                    populateAndExpandSection(courseContextId, sec.data('id'), sectionNumber);
+                                }
                             }
                         }
                     }
@@ -877,7 +870,6 @@ define(["jquery", "core/templates", "core/ajax", "format_tiles/browser_storage",
                             $('#sectionlink-' + currentSectionNumber).focus();
                         });
 
-                        setSectionZeroFromUserPref();
                         // Most filter button related JS is in filter_buttons.js module which is required below.
 
                         if (isMultiSectionPage) {
@@ -974,21 +966,26 @@ define(["jquery", "core/templates", "core/ajax", "format_tiles/browser_storage",
                     const sectionZero = $(Selector.SECTION_ZERO);
 
                     // When the user presses the button to collapse or expand Section zero (section at the top of the course).
-                    pageContent.on(Event.CLICK, Selector.HIDE_SEC0_BTN, function (e) {
-                        if (sectionZero.css(CSS.DISPLAY) === "none") {
-                            // Sec zero is collapsed so expand it on user click.
-                            sectionZero.slideDown(250);
-                            $(Selector.ABOVE_TILES).removeClass('sec-zero-closed');
-                            $(e.currentTarget).addClass(ClassNames.OPEN).removeClass(ClassNames.CLOSED);
-                            browserStorage.setSecZeroCollapseStatus("collapsed");
-                        } else {
-                            // Sec zero is expanded so collapse it on user click.
-                            sectionZero.slideUp(250);
-                            $(Selector.ABOVE_TILES).addClass('sec-zero-closed');
-                            $(e.currentTarget).addClass(ClassNames.CLOSED).removeClass(ClassNames.OPEN);
-                            browserStorage.setSecZeroCollapseStatus("expanded");
-                        }
-                    });
+                    // Button will absent if site admin has disabled sec zero collapse, in which case nothing to do here.
+                    const buttonHideSecZero = $(Selector.HIDE_SEC0_BTN);
+                    if (buttonHideSecZero.length) {
+                        setSectionZeroFromUserPref();
+                        $('#page').on(Event.CLICK, Selector.HIDE_SEC0_BTN, function (e) {
+                            if (sectionZero.css(CSS.DISPLAY) === "none") {
+                                // Sec zero is collapsed so expand it on user click.
+                                sectionZero.slideDown(250);
+                                $(Selector.ABOVE_TILES).removeClass('sec-zero-closed');
+                                $(e.currentTarget).addClass(ClassNames.OPEN).removeClass(ClassNames.CLOSED);
+                                browserStorage.setSecZeroCollapseStatus("collapsed");
+                            } else {
+                                // Sec zero is expanded so collapse it on user click.
+                                sectionZero.slideUp(250);
+                                $(Selector.ABOVE_TILES).addClass('sec-zero-closed');
+                                $(e.currentTarget).addClass(ClassNames.CLOSED).removeClass(ClassNames.OPEN);
+                                browserStorage.setSecZeroCollapseStatus("expanded");
+                            }
+                        });
+                    }
 
                     if (useFilterButtons) {
                         require(["format_tiles/filter_buttons"], function (filterButtons) {
@@ -1017,7 +1014,6 @@ define(["jquery", "core/templates", "core/ajax", "format_tiles/browser_storage",
                     // E.g. after we lose connection and cannot display content on a user tile click.
                     var stringKeys = [
                         {key: "sectionerrortitle", component: "format_tiles"},
-                        {key: "sectionerrorstring", component: "format_tiles"},
                         {key: "refresh"},
                         {key: "cancel", component: "moodle"},
                         {key: "noconnectionerror", component: "format_tiles"},

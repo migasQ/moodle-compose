@@ -43,70 +43,70 @@ class course_output implements \renderable, \templatable {
      * Course object for this class
      * @var \stdClass
      */
-    private $course;
+    protected $course;
     /**
      * Whether this class is called from fragment API
      * @var bool
      */
-    private $fromajax;
+    protected $fromajax;
     /**
      * The section number of the section we want to display
      * @var int
      */
-    private $sectionnum;
+    protected $sectionnum;
     /**
      * The course renderer object
      * @var \renderer_base
      */
-    private $courserenderer;
+    protected $courserenderer;
 
     /**
      * Course Module IDs for which modal windows should be used.
      * @var array of CM IDs
      */
-    private array $modalscmids;
+    protected array $modalscmids;
 
     /**
      * User's device type e.g. DEVICE_TYPE_MOBILE ('mobile')
      * @var string
      */
-    private $devicetype;
+    protected $devicetype;
 
     /**
      * The course format.
      * @var string
      */
-    private $format;
+    protected $format;
 
     /**
      * @var \course_modinfo|null
      */
-    private $modinfo;
+    protected $modinfo;
 
     /**
      * @var bool
      */
-    private $isediting;
+    protected $isediting;
 
     /**
      * @var bool
      */
-    private $canviewhidden;
+    protected $canviewhidden;
 
     /**
      * @var \context_course
      */
-    private $coursecontext;
+    protected $coursecontext;
 
     /**
      * @var \completion_info
      */
-    private $completioninfo;
+    protected $completioninfo;
 
     /**
      * @var bool
      */
-    private $completionenabled;
+    protected $completionenabled;
 
     /**
      * @var mixed
@@ -117,13 +117,13 @@ class course_output implements \renderable, \templatable {
      * Sometimes to avoid having multiple versions of this plugin we need to know current moodle release e.g. 4.3
      * @var float
      */
-    private $moodlerelease;
+    protected $moodlerelease;
 
     /**
      * Whether we are using javascript animated navigation.
      * @var bool
      */
-    private $usingjsnav;
+    protected $usingjsnav;
 
     /**
      * Identifier of the standard tile style (see settings.php).
@@ -143,6 +143,7 @@ class course_output implements \renderable, \templatable {
      * @param \renderer_base|null $courserenderer the course renderer.
      */
     public function __construct($course, $fromajax = false, $sectionnum = null, \renderer_base|null $courserenderer = null) {
+        global $PAGE;
         $this->course = $course;
         $this->fromajax = $fromajax;
         $this->sectionnum = $sectionnum;
@@ -156,7 +157,8 @@ class course_output implements \renderable, \templatable {
         $this->format = course_get_format($this->course);
         $this->modinfo = get_fast_modinfo($this->course);
 
-        $this->isediting = false;
+        // User could be editing if this is called from /course/section.php.
+        $this->isediting = $PAGE->user_is_editing();
         $this->coursecontext = \context_course::instance($this->course->id);
         $this->canviewhidden = has_capability('moodle/course:viewhiddensections', $this->coursecontext);
         if ($this->course->enablecompletion && !isguestuser()) {
@@ -194,19 +196,21 @@ class course_output implements \renderable, \templatable {
             }
         }
         $data = $this->get_basic_data();
-        if (!$this->sectionnum) {
-            $data = $this->append_section_zero_data($data, $output);
-        }
-
         // We have assembled the "common data" needed for both single and multiple section pages.
         // Now we can go off and get the specific data for the single or multiple page as required.
-        if ($this->sectionnum !== null) {
-            // We are outputting a single section page.
-            if ($this->sectionnum == 0) {
-                return $this->append_section_zero_data($data, $output);
-            } else {
-                return $this->append_single_section_page_data($output, $data);
-            }
+
+        // Only show section zero if we need it.
+        $onmultisectionpage = $this->sectionnum === null;
+        $processsectionzero = $onmultisectionpage ||
+            (get_config('format_tiles', 'showseczerocoursewide') && !$this->isediting);
+        if ($processsectionzero) {
+            // Only show section 0 on multi section page, or single sec page with admin setting to show course wide.
+            $data = $this->append_section_zero_data($data, $output);
+        } else {
+            $data['section_zero_show'] = 0;
+        }
+        if (!$onmultisectionpage) {
+            return $this->append_single_section_page_data($output, $data);
         } else {
             // We are outputting multi section page.
             return $this->append_multi_section_page_data($data);
@@ -219,7 +223,7 @@ class course_output implements \renderable, \templatable {
      * @throws \coding_exception
      * @throws \dml_exception
      */
-    private function get_basic_data() {
+    protected function get_basic_data() {
         global $SESSION, $USER;
         $data = ['editorwarnings' => []];
         $data['canedit'] = has_capability('moodle/course:update', $this->coursecontext);
@@ -243,7 +247,6 @@ class course_output implements \renderable, \templatable {
         $data['hasabovetilescontrols'] = !empty($data['abovetilescontrols']);
 
         $data['useSubtiles'] = get_config('format_tiles', 'allowsubtilesview') && $this->courseformatoptions['courseusesubtiles'];
-        $data['usetooltips'] = get_config('format_tiles', 'usetooltips');
         $data['outerextraclasses'] = get_config('format_tiles', 'subtileiconcolourbackground')
             ? 'format-tiles-colour-subtile-icon-bg' : '';
 
@@ -274,7 +277,7 @@ class course_output implements \renderable, \templatable {
      * @param object $section
      * @return string
      */
-    private function temp_format_summary_text($section) {
+    protected function temp_format_summary_text($section) {
         $summarytext = file_rewrite_pluginfile_urls($section->summary, 'pluginfile.php',
             $this->coursecontext->id, 'course', 'section', $section->id);
 
@@ -290,20 +293,7 @@ class course_output implements \renderable, \templatable {
      * @return string|null
      * @throws \coding_exception
      */
-    private function temp_section_activity_summary($section): ?string {
-        $widgetclass = $this->format->get_output_classname('content\\section\\cmsummary');
-        $widget = new $widgetclass($this->format, $section);
-        $result = $this->courserenderer->render($widget);
-        return trim(strip_tags($result)) ? $result : null;
-    }
-
-    /**
-     * Temporary function for Moodle 4.0 upgrade - todo to be replaced.
-     * @param object $section
-     * @return string|null
-     * @throws \coding_exception
-     */
-    private function temp_section_availability_message($section): ?string {
+    protected function temp_section_availability_message($section): ?string {
         $widgetclass = $this->format->get_output_classname('content\\section\\availability');
         $widget = new $widgetclass($this->format, $section);
         $result = $this->courserenderer->render($widget);
@@ -316,7 +306,7 @@ class course_output implements \renderable, \templatable {
      * @return bool|string
      * @throws \coding_exception
      */
-    private function temp_course_section_cm_availability($mod) {
+    protected function temp_course_section_cm_availability($mod) {
         if ($this->courseformatoptions['courseusesubtiles']) {
             // Subtiles show a badge on the tile with a tool tip including full info.
             // This needs not to be truncated, whereas core $availabilityclass below will truncate it.
@@ -351,7 +341,7 @@ class course_output implements \renderable, \templatable {
      * @throws \dml_exception
      * @throws \moodle_exception
      */
-    private function append_section_zero_data($data, $output) {
+    protected function append_section_zero_data($data, $output) {
         $seczero = $this->modinfo->get_section_info(0);
         $coursemods = $this->section_course_mods($seczero, $output);
         $sectioninfo = $this->modinfo->get_section_info(0);
@@ -365,15 +355,10 @@ class course_output implements \renderable, \templatable {
         $data['section_zero']['tileid'] = 0;
         $data['section_zero']['visible'] = true;
 
-        // Only show section zero if we need it.
-        $data['section_zero_show'] = 0;
-        if ($this->sectionnum == 0 || get_config('format_tiles', 'showseczerocoursewide')) {
-            // We only want to show section zero if we are on the landing page, or admin has said we should show it course wide.
-            if ($seczero->summary || !empty($data['section_zero']['content']['course_modules'])) {
-                // We do have something to show, so need to show it.
-                $data['section_zero_show'] = 1;
-            }
-        }
+        // Do not show if entirely empty.
+        $data['section_zero_show'] = $seczero->summary || !empty($data['section_zero']['content']['course_modules']);
+        $data['section_zero']['is_collapsible'] = get_config('format_tiles', 'seczerocollapsible');
+
         if ($this->courseformatoptions['courseusesubtiles'] && $this->courseformatoptions['usesubtilesseczero']) {
             $data['section_zero']['useSubtiles'] = 1;
         } else {
@@ -387,7 +372,7 @@ class course_output implements \renderable, \templatable {
      * @param bool $fromajax is this request from AJAX.
      * @return array
      */
-    private function get_course_format_options($fromajax) {
+    protected function get_course_format_options($fromajax) {
         // Custom course settings not in course object if called from AJAX, so make sure we get them.
         $options = [
             'defaulttileicon', 'basecolour', 'courseusesubtiles', 'courseshowtileprogress',
@@ -420,8 +405,9 @@ class course_output implements \renderable, \templatable {
      * @throws \dml_exception
      * @throws \moodle_exception
      */
-    private function append_single_section_page_data($output, $data) {
+    protected function append_single_section_page_data($output, $data) {
         // If we have nothing to output, don't.
+        $data['is_single_section'] = true;
         if (!($thissection = $this->modinfo->get_section_info($this->sectionnum))) {
             // This section doesn't exist.
             debugging('Unknown course section ' . $this->sectionnum, DEBUG_DEVELOPER);
@@ -477,10 +463,20 @@ class course_output implements \renderable, \templatable {
         if (strlen('single_sec_content') > $longsectionlength) {
             $data['single_sec_content_is_long'] = true;
         }
+        $isdelegatedsection = $this->moodlerelease >= 4.5 && ($thissection->is_delegated() ?? false);
         if (!$data['usingjsnav']) {
-            $previousnext = $this->get_previous_next_section_numbers($thissection->section);
-            $data['previous_tile_id'] = $previousnext['previous'];
-            $data['next_tile_id'] = $previousnext['next'];
+            if ($isdelegatedsection) {
+                $parentcm = $thissection->get_component_instance();
+                $parentsection = $parentcm->get_parent_section();
+                $data['parent_tile'] = [
+                    'id' => $parentsection->id,
+                    'title' => $this->format->get_section_name($parentsection),
+                ];
+            } else {
+                $previousnext = $this->get_previous_next_section_ids($thissection->section);
+                $data['previous_tile_id'] = $previousnext['previous'];
+                $data['next_tile_id'] = $previousnext['next'];
+            }
         }
 
         $data['visible'] = $thissection->visible;
@@ -488,7 +484,7 @@ class course_output implements \renderable, \templatable {
         if ($this->canviewhidden) {
             $data['availabilitymessage'] = self::temp_section_availability_message($thissection);
         }
-        if ($this->moodlerelease >= 4.5 && ($thissection->is_delegated() ?? false)) {
+        if ($isdelegatedsection) {
             $data['isdelegatedsection'] = true;
             $data['contentcollapsed'] = true;
         }
@@ -505,7 +501,7 @@ class course_output implements \renderable, \templatable {
      * @throws \dml_exception
      * @throws \moodle_exception
      */
-    private function append_multi_section_page_data($data) {
+    protected function append_multi_section_page_data($data) {
         $data['is_multi_section'] = true;
         $data['tiles'] = [];
 
@@ -525,8 +521,8 @@ class course_output implements \renderable, \templatable {
         if ($allowedphototiles) {
             $data['allowphototiles'] = 1;
             $data['showprogressphototiles'] = get_config('format_tiles', 'showprogresssphototiles');
-            $phototileids = array_keys(
-                format_option::get_multiple($this->course->id, format_option::OPTION_SECTION_PHOTO)
+            $phototileids = format_option::get_element_ids_having_options(
+                $this->course->id, format_option::OPTION_SECTION_PHOTO
             );
             $phototileextraclasses = 'phototile';
         } else {
@@ -557,7 +553,7 @@ class course_output implements \renderable, \templatable {
 
             // If we have sections with numbers greater than the max allowed, do not show them unless teacher.
             // (Showing more to editors allows editor to fix them).
-            if ($countincludedsections > $maxallowedsections) {
+            if ($countincludedsections >= $maxallowedsections) {
                 if (!$data['canedit']) {
                     // Do not show them to students at all.
                     break;
@@ -566,8 +562,7 @@ class course_output implements \renderable, \templatable {
                         $a = new \stdClass();
                         $a->max = $maxallowedsections;
                         $a->tilename = $previoustiletitle;
-                        $button = \format_tiles\local\course_section_manager::get_schedule_button($this->course->id);
-                        \core\notification::error(get_string('coursetoomanysections', 'format_tiles', $a) . $button);
+                        \core\notification::error(get_string('coursetoomanysections', 'format_tiles', $a));
                         $sectioncountwarningissued = true;
                     }
                     if ($countincludedsections > $maxallowedsections * 2) {
@@ -612,7 +607,6 @@ class course_output implements \renderable, \templatable {
                     'visible' => $section->visible,
                     'restrictionlock' => !($section->available),
                     'userclickable' => $section->available || $section->uservisible,
-                    'activity_summary' => $data['usetooltips'] ? self::temp_section_activity_summary($section) : '',
                     'titleclass' => strlen($title) >= $longtitlelength ? ' longtitle' : '',
                     'progress' => false,
                     'isactive' => $this->course->marker == $section->section,
@@ -640,7 +634,7 @@ class course_output implements \renderable, \templatable {
                 // Include completion tracking data for each tile (if used).
                 if ($section->visible && $this->completionenabled) {
                     if (isset($this->modinfo->sections[$sectionnum])) {
-                        $completionthistile = $this->section_progress($this->modinfo->sections[$sectionnum], $this->modinfo->cms);
+                        $completionthistile = $this->section_progress($sectionnum);
                         // Keep track of overall progress so we can show this too - add this tile's completion to the totals.
                         $data['overall_progress']['num_out_of'] += $completionthistile['outof'];
                         $data['overall_progress']['num_complete'] += $completionthistile['completed'];
@@ -687,14 +681,17 @@ class course_output implements \renderable, \templatable {
                 // Add in section zero completion data to overall completion count.
                 if ($section->visible && $this->completionenabled) {
                     if (isset($this->modinfo->sections[$sectionnum])) {
-                        $completionthistile = $this->section_progress($this->modinfo->sections[$sectionnum], $this->modinfo->cms);
+                        $completionthistile = $this->section_progress($sectionnum);
                         // Keep track of overall progress so we can show this too - add this tile's completion to the totals.
                         $data['overall_progress']['num_out_of'] += $completionthistile['outof'];
                         $data['overall_progress']['num_complete'] += $completionthistile['completed'];
                     }
                 }
             }
-            $countincludedsections++;
+            // Check if it's a subsection and do not count if so as not a true section.
+            if ($sectionnum > 0 && !$section->is_delegated()) {
+                $countincludedsections++;
+            }
         }
 
         // Now the filter buttons (if used).
@@ -734,23 +731,37 @@ class course_output implements \renderable, \templatable {
      * in this section, and the number which the student has completed
      * Exclude labels if we are using sub tiles, as these are not checkable
      * Also exclude items the user cannot see e.g. restricted
-     * @param array $sectioncmids the ids of course modules to count
-     * @param array $coursecms the course module objects for this course
+     * @param int $sectionnum the section number we want.
      * @return array with the completion data x items complete out of y
      */
-    public function section_progress($sectioncmids, $coursecms) {
+    public function section_progress(int $sectionnum): array {
         $completed = 0;
         $outof = 0;
-        foreach ($sectioncmids as $cmid) {
-            $thismod = $coursecms[$cmid];
-            if ($thismod->uservisible && !$thismod->deletioninprogress) {
-                if ($this->completioninfo->is_enabled($thismod) != COMPLETION_TRACKING_NONE) {
-                    $outof++;
-                    $completiondata = $this->completioninfo->get_data($thismod, true);
-                    if ($completiondata->completionstate == COMPLETION_COMPLETE ||
-                        $completiondata->completionstate == COMPLETION_COMPLETE_PASS
-                    ) {
-                        $completed++;
+        $sectioncmids = array_key_exists($sectionnum, $this->modinfo->sections)
+            ? $this->modinfo->sections[$sectionnum] : [];
+        if (!empty($sectioncmids)) {
+            $coursecms = $this->modinfo->cms;
+            $includesubsectiondata = get_config('format_tiles', 'progressincludesubsections');
+            foreach ($sectioncmids as $cmid) {
+                $thismod = $coursecms[$cmid];
+                $issubsection = $thismod->modname === 'subsection';
+                if ($thismod->uservisible && !$thismod->deletioninprogress) {
+                    if (!$issubsection && $this->completioninfo->is_enabled($thismod) != COMPLETION_TRACKING_NONE) {
+                        $outof++;
+                        $completiondata = $this->completioninfo->get_data($thismod, true);
+                        if ($completiondata->completionstate == COMPLETION_COMPLETE ||
+                            $completiondata->completionstate == COMPLETION_COMPLETE_PASS
+                        ) {
+                            $completed++;
+                        }
+                    } else if ($issubsection && $includesubsectiondata) {
+                        // Add completion data for the subsection to the parent section totals.
+                        $delegatedsectioninfo = $thismod->get_delegated_section_info();
+                        if ($delegatedsectioninfo !== null && ($delegatedsectioninfo->sectionnum ?? null)) {
+                            $delegatedsectiondata = $this->section_progress($delegatedsectioninfo->sectionnum);
+                            $completed += $delegatedsectiondata['completed'];
+                            $outof += $delegatedsectiondata['outof'];
+                        }
                     }
                 }
             }
@@ -763,7 +774,7 @@ class course_output implements \renderable, \templatable {
      * @param string $title to truncated
      * @return string truncated
      */
-    private function truncate_title($title) {
+    protected function truncate_title($title) {
         $maxtitlelength = 75;
         if (strlen($title) >= $maxtitlelength) {
             $lastspace = strripos(substr($title, 0, $maxtitlelength), ' ');
@@ -780,7 +791,7 @@ class course_output implements \renderable, \templatable {
      * @param bool $remove if we want just to remove the flag (no need to line break), pass true.
      * @return string
      */
-    private function apply_linebreak_filter(string $text, $remove = false) {
+    protected function apply_linebreak_filter(string $text, $remove = false) {
         $zerowidthspace = '&#8288;';
         $maxwidthfortilechars = 15;
         if (!$remove && strlen($text) > $maxwidthfortilechars) {
@@ -805,7 +816,7 @@ class course_output implements \renderable, \templatable {
      * @throws \dml_exception
      * @throws \moodle_exception
      */
-    private function section_course_mods($section, $output): object {
+    protected function section_course_mods($section, $output): object {
         $result = (object)['mods' => [], 'jsfooter' => ''];
         if (!isset($section->section)) {
             debugging("section->section is not set", DEBUG_DEVELOPER);
@@ -853,8 +864,8 @@ class course_output implements \renderable, \templatable {
      * @throws \dml_exception
      * @throws \moodle_exception
      */
-    private function course_module_data($mod, $section, $previouswaslabel, $isfirst, $output): array {
-        global $PAGE, $CFG, $DB;
+    protected function course_module_data($mod, $section, $previouswaslabel, $isfirst, $output): array {
+        global $CFG, $DB;
         $displayoptions = [];
         $obj = new \core_courseformat\output\local\content\section\cmitem($this->format, $section, $mod, $displayoptions);
         $moduleobject = (array)$obj->export_for_template($output);
@@ -913,19 +924,8 @@ class course_output implements \renderable, \templatable {
         if (!$treataslabel) {
             $iconclass = '';
             $modiconurl = $mod->get_icon_url($output);
-            if (!\core_component::has_monologo_icon('mod', $mod->modname)) {
-                if ($mod->modname == 'customcert') {
-                    // Temporary icon for mod_customcert where monologo not yet implemented (their issue #568).
-                    $modiconurl = $output->image_url('tileicon/award-solid', 'format_tiles');
-                } else {
-                    // Use the mod's legacy icon but with no filtering.
-                    $iconclass = 'nofilter';
-                }
-            }
-
-            // No filter icons.  Big blue button has a coloured monologo which cannot be filtered.
-            $nofiltericons = ['bigbluebuttonbn'];
-            if (in_array($mod->modname, $nofiltericons)) {
+            if (!\format_tiles\local\util::has_monologo_icon('mod', $mod->modname)) {
+                // To use the mod's non-monologo icon we need no filtering.
                 $iconclass = 'nofilter';
             }
 
@@ -996,26 +996,12 @@ class course_output implements \renderable, \templatable {
         }
 
         if ($mod->modname == 'folder') {
-            // Folders set to display inline will not work this theme.
-            // This is not a very elegant solution, but it will ensure that the URL is correctly shown.
-            // If the user is editing it will change the format of the folder.
-            // It will show on a separate page, and alert the editing user as to what it has done.
             $moduleobject['url'] = new \moodle_url('/mod/folder/view.php', ['id' => $mod->id]);
-            if ($PAGE->user_is_editing()) {
-                $folder = $DB->get_record('folder', ['id' => $mod->instance]);
-                if ($folder->display == FOLDER_DISPLAY_INLINE) {
-                    $DB->set_field('folder', 'display', FOLDER_DISPLAY_PAGE, ['id' => $folder->id]);
-                    \core\notification::info(
-                        get_string('folderdisplayerror', 'format_tiles', $moduleobject['url']->out())
-                    );
-                    rebuild_course_cache($mod->course, true);
-                }
-            }
-        } else if ($mod->modname == 'url') {
+        }
+        if ($mod->modname == 'url'&& \format_tiles\local\video_cm::is_video_cm($this->course->id, $mod->id)) {
             $externalurl = $DB->get_field('url', 'externalurl', ['id' => $mod->instance]);
-            $modifiedvideourl = self::check_modify_embedded_url($externalurl);
-
-            if ($modifiedvideourl || self::is_video_url($externalurl)) {
+            $modifiedvideourl = \format_tiles\local\video_cm::check_modify_embedded_url($externalurl);
+            if ($modifiedvideourl) {
                 // Even though it's really a URL activity, display it as "video" activity with video icon.
                 $videostring = get_string('displaytitle_mod_mp4', 'format_tiles');
                 if ($this->courseformatoptions['courseusesubtiles']) {
@@ -1087,19 +1073,19 @@ class course_output implements \renderable, \templatable {
     }
 
     /**
-     * For the legacy navigation arrows, establish the section number of the next and previous sections.
+     * For the legacy navigation arrows, establish the section ID of the next and previous sections.
      * @param int $currentsectionnum the section number of the section we are in.
      * @return array previous and next section numbers.
      */
-    private function get_previous_next_section_numbers(int $currentsectionnum): array {
-        $visiblesectionnums = [];
+    protected function get_previous_next_section_ids(int $currentsectionnum): array {
+        $visiblesectionids = [];
         $currentsectionarrayindex = -1;
         foreach ($this->modinfo->get_section_info_all() as $section) {
             if ($section->section == 0 || ($this->moodlerelease >= 4.5 && $section->is_delegated())) {
                 continue;
             }
             if ($section->uservisible) {
-                $visiblesectionnums[] = $section->section;
+                $visiblesectionids[] = $section->id;
                 if ($section->section <= $currentsectionnum) {
                     $currentsectionarrayindex++;
                 }
@@ -1107,10 +1093,10 @@ class course_output implements \renderable, \templatable {
         }
 
         // If $currentsectionarrayindex is zero, this means we are on the first available section so there is no "previous".
-        $previous = $currentsectionarrayindex == 0 ? 0 : $visiblesectionnums[$currentsectionarrayindex - 1];
+        $previous = $currentsectionarrayindex <= 0 ? 0 : $visiblesectionids[$currentsectionarrayindex - 1];
 
         // If there is no item at the next index, there is no "next" (so set next to zero).
-        $next = $visiblesectionnums[$currentsectionarrayindex + 1] ?? 0;
+        $next = $visiblesectionids[$currentsectionarrayindex + 1] ?? 0;
 
         return ['previous' => $previous, 'next' => $next];
     }
@@ -1151,69 +1137,6 @@ class course_output implements \renderable, \templatable {
         return $progressdata;
     }
 
-    /**
-     * If the URL is a YouTube or Vimeo URL etc, make some adjustments for embedding.
-     * Teacher probably used standard watch URL so fix it if so.
-     * @see \format_tiles_testcase::test_video_urls()
-     * @param string $url
-     * @return string|null string the URL if it was en embed video URL, null if not.
-     */
-    public static function check_modify_embedded_url(string $url): ?string {
-
-        // Keep pattern replacements here specific as remote end may use params unknown to this code.
-        // Sophisticated editors wanting to use other params can enter the embed URL directly and won't need this.
-
-        // First match type - "watch" URL with no other params.
-        // E.g. https://www.youtube.com/watch?v=abcdefghijk ==> https://www.youtube.com/embed/abcdefghijk transform.
-        $pattern = '/^(http(s)??\:\/\/)?(www\.)?((youtube\.com\/watch\?v=[a-zA-Z0-9\-_]{11}))$/';
-        if (preg_match($pattern, $url)) {
-            return str_replace('watch?v=', 'embed/', $url);
-        }
-
-        // Second match type - "youtu.be" URL with no other params.
-        // E.g. https://youtu.be/abcdefghijk ==> https://www.youtube.com/embed/abcdefghijk transform.
-        $pattern = '/^(http(s)??\:\/\/)?(www\.)?((youtu\.be\/([a-zA-Z0-9\-_]{11})))$/';
-        $matches = null;
-        preg_match($pattern, $url, $matches);
-        if ($matches && isset($matches[6])) {
-            return 'https://www.youtube.com/embed/' . $matches[6];
-        }
-
-        // Third match type - "shorts" URL with no other params.
-        // E.g. https://www.youtube.com/shorts/abcdefghijk ==> https://www.youtube.com/embed/abcdefghijk transform.
-        $pattern = '/^(http(s)??\:\/\/)?(www\.)?((youtube\.com\/shorts\/[a-zA-Z0-9\-_]{11}))$/';
-        if (preg_match($pattern, $url)) {
-            return str_replace('shorts/', 'embed/', $url);
-        }
-
-        // Vimeo.
-        // E.g. https://vimeo.com/347119375 ==> https://player.vimeo.com/video/347119375 transform.
-        $pattern = '/^(https?:\/\/)?(www.)?vimeo.com\/([a-zA-Z0-9\-_]{6,11})$/';
-        $matches = null;
-        preg_match($pattern, $url, $matches);
-        if ($matches && isset($matches[3])) {
-            return "https://player.vimeo.com/video/$matches[3]";
-        }
-        return null;
-    }
-
-    /**
-     * Is the URL provided a video URL (i.e. show Video icon for URL activity?).
-     * @param string $url
-     * @return bool
-     */
-    public static function is_video_url(string $url): bool {
-        $patterns = [
-            '/^(http(s)??\:\/\/)?(www\.)?(youtube\.com\/|youtu\.be\/)/',
-            '/^(https?:\/\/)?(www.)?vimeo.com\//',
-        ];
-        foreach ($patterns as $pattern) {
-            if (preg_match($pattern, $url)) {
-                return true;
-            }
-        }
-        return false;
-    }
 
     /**
      * Get an array of the controls to show above the tiles e.g. high contrast mode.
@@ -1231,19 +1154,16 @@ class course_output implements \renderable, \templatable {
             $controls[] = [
                 'url' => new \moodle_url($courseurl, array_merge($courseurlparams, ['format-tiles-action' => 'toggleanimatednav'])),
                 'label' => get_string('jsactivate', 'format_tiles'),
-                'iconname' => $usingjsnav ? 'toggle-on' : 'toggle-off',
-                'icontitle' => get_string($usingjsnav ? 'on' : 'off', 'format_tiles'),
+                'checked' => $usingjsnav,
             ];
         }
         if (get_config('format_tiles', 'highcontrastmodeallow')) {
-            $usehighcontrast = \format_tiles\local\util::using_high_contrast();
             $controls[] = [
                 'url' => new \moodle_url(
                     $courseurl, array_merge($courseurlparams, ['format-tiles-action' => 'togglehighcontrast'])
                 ),
                 'label' => get_string('highcontrastmode', 'format_tiles'),
-                'iconname' => $usehighcontrast ? 'toggle-on' : 'toggle-off',
-                'icontitle' => get_string($usehighcontrast ? 'on' : 'off', 'format_tiles'),
+                'checked' => \format_tiles\local\util::using_high_contrast(),
             ];
         }
         return $controls;
