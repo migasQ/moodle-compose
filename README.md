@@ -25,6 +25,7 @@ Moodle core lives in the `www` git submodule (https://github.com/moodle/moodle),
 
 - On server
   - Activate maintenance mode
+  - Update all plugins
   - File backup & DB backup
   - `git pull`
   - In www directory: `git submodule update`
@@ -34,7 +35,7 @@ Moodle core lives in the `www` git submodule (https://github.com/moodle/moodle),
   - `docker compose up -d`
   - `docker compose exec -u www-data php-fpm /bin/bash` & `composer install --no-dev --classmap-authoritative`
   - Upgrade in browser
-  - Update all plugins
+  - Update all plugins again
   - Deactivate maintenance mode
 
 ## Bump Moodle version
